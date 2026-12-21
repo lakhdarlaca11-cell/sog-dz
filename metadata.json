@@ -1,0 +1,6 @@
+{
+  "name": "سوق الجزائر",
+  "description": "سوق جزائري حديث للإعلانات المبوبة لبيع وشراء السيارات والعقارات والإلكترونيات والمنتجات عبر جميع الولايات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

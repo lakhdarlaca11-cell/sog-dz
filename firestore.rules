@@ -1,0 +1,223 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
+             data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+             data.wilayaName is string && data.wilayaName.size() >= 2 && data.wilayaName.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['cars', 'realestate', 'electronics', 'fashion', 'home', 'services', 'other'];
+    }
+
+    function isValidCondition(cond) {
+      return cond in ['new', 'like_new', 'used'];
+    }
+
+    function isValidImagePreset(preset) {
+      return preset in ['car', 'apartment', 'electronics', 'none'];
+    }
+
+    function isValidListingStatus(status) {
+      return status in ['active', 'sold', 'archived'];
+    }
+
+    function isValidListing(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 60 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+             data.priceDzd is int && data.priceDzd >= 0 && data.priceDzd <= 2000000000 &&
+             data.negotiable is bool &&
+             data.category is string && isValidCategory(data.category) &&
+             data.condition is string && isValidCondition(data.condition) &&
+             data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+             data.wilayaName is string && data.wilayaName.size() >= 2 && data.wilayaName.size() <= 40 &&
+             (!('commune' in data) || (data.commune is string && data.commune.size() <= 60)) &&
+             (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 20)) &&
+             data.imagePreset is string && isValidImagePreset(data.imagePreset) &&
+             data.status is string && isValidListingStatus(data.status) &&
+             data.viewsCount is int && data.viewsCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavoriteItem(data, docListingId) {
+      return data.listingId is string && data.listingId == docListingId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.priceDzd is int && data.priceDzd >= 0 && data.priceDzd <= 2000000000 &&
+             data.category is string && isValidCategory(data.category) &&
+             data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+             data.wilayaName is string && data.wilayaName.size() >= 2 && data.wilayaName.size() <= 40 &&
+             data.imagePreset is string && isValidImagePreset(data.imagePreset) &&
+             data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidInquiry(data, pathListingId) {
+      return data.listingId is string && data.listingId == pathListingId &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 100 &&
+             data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128 &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 60 &&
+             data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             (!('offerDzd' in data) || (data.offerDzd is int && data.offerDzd >= 0 && data.offerDzd <= 2000000000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- /users/{userId} (Strictly Private Owner Profile) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'wilayaCode', 'wilayaName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'wilayaCode', 'wilayaName', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'wilayaCode', 'wilayaName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/favorites/{listingId} ---
+      match /favorites/{listingId} {
+        allow get: if isOwner(userId) && isValidId(listingId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(listingId) &&
+                         incoming().keys().hasAll(['listingId', 'title', 'priceDzd', 'category', 'wilayaCode', 'wilayaName', 'imagePreset', 'sellerName', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'title', 'priceDzd', 'category', 'wilayaCode', 'wilayaName', 'imagePreset', 'sellerName', 'createdAt']) &&
+                         isValidFavoriteItem(incoming(), listingId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(listingId);
+      }
+    }
+
+    // --- /listings/{listingId} (Marketplace Listings) ---
+    match /listings/{listingId} {
+      allow get: if isSignedIn() &&
+                    isValidId(listingId) &&
+                    (existing().status == 'active' || existing().userId == request.auth.uid);
+
+      // Client queries MUST include .whereEqualTo("status", "active") or .whereEqualTo("userId", uid)
+      allow list: if isSignedIn() &&
+                     (existing().status == 'active' || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'active' &&
+                       incoming().viewsCount == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'sellerName', 'title', 'description', 'priceDzd',
+                         'negotiable', 'category', 'condition', 'wilayaCode', 'wilayaName',
+                         'imagePreset', 'status', 'viewsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'sellerName', 'title', 'description', 'priceDzd',
+                         'negotiable', 'category', 'condition', 'wilayaCode', 'wilayaName',
+                         'commune', 'contactPhone', 'imagePreset', 'status', 'viewsCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidListing(incoming());
+
+      // Action-based update with terminal state locking on 'archived'
+      allow update: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       isValidListing(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status != 'archived' &&
+                       (
+                         // Action 1: Owner edits active listing details
+                         (existing().status == 'active' &&
+                          incoming().status == 'active' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'sellerName', 'title', 'description', 'priceDzd', 'negotiable',
+                            'category', 'condition', 'wilayaCode', 'wilayaName', 'commune',
+                            'contactPhone', 'imagePreset', 'updatedAt'
+                          ])) ||
+                         // Action 2: Owner transitions status (active -> sold/archived, or sold -> archived/active)
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(listingId) &&
+                       existing().userId == request.auth.uid;
+
+      // --- /listings/{listingId}/inquiries/{inquiryId} ---
+      match /inquiries/{inquiryId} {
+        allow get: if isSignedIn() &&
+                      isValidId(listingId) &&
+                      isValidId(inquiryId) &&
+                      (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+                       (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(inquiryId) &&
+                         incoming().buyerId == request.auth.uid &&
+                         incoming().sellerId != request.auth.uid &&
+                         incoming().keys().hasAll(['listingId', 'listingTitle', 'buyerId', 'buyerName', 'sellerId', 'message', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'listingTitle', 'buyerId', 'buyerName', 'sellerId', 'message', 'offerDzd', 'createdAt']) &&
+                         isValidInquiry(incoming(), listingId) &&
+                         exists(/databases/$(database)/documents/listings/$(listingId)) &&
+                         get(/databases/$(database)/documents/listings/$(listingId)).data.status == 'active' &&
+                         get(/databases/$(database)/documents/listings/$(listingId)).data.userId == incoming().sellerId;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(listingId) &&
+                         isValidId(inquiryId) &&
+                         (existing().buyerId == request.auth.uid || existing().sellerId == request.auth.uid);
+      }
+    }
+  }
+}

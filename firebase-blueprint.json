@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated per authenticated owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Public display name shown when posting listings." },
+        "email": { "type": "string", "description": "Private account email address." },
+        "phone": { "type": "string", "description": "Optional private default contact phone number." },
+        "wilayaCode": { "type": "integer", "description": "Algerian wilaya number from 1 to 58." },
+        "wilayaName": { "type": "string", "description": "Arabic name of the selected Algerian wilaya." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "wilayaCode", "wilayaName", "createdAt", "updatedAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Public marketplace classified ad posted by an authenticated seller.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the seller." },
+        "sellerName": { "type": "string", "description": "Seller display name shown on the listing." },
+        "title": { "type": "string", "description": "Listing headline in Arabic or French." },
+        "description": { "type": "string", "description": "Detailed item description." },
+        "priceDzd": { "type": "integer", "description": "Price in Algerian Dinars (DZD)." },
+        "negotiable": { "type": "boolean", "description": "Whether the seller accepts price negotiation." },
+        "category": {
+          "type": "string",
+          "enum": ["cars", "realestate", "electronics", "fashion", "home", "services", "other"],
+          "description": "Marketplace category identifier."
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["new", "like_new", "used"],
+          "description": "Item condition."
+        },
+        "wilayaCode": { "type": "integer", "description": "Algerian wilaya number (1..58)." },
+        "wilayaName": { "type": "string", "description": "Arabic name of the wilaya." },
+        "commune": { "type": "string", "description": "Optional commune/district name." },
+        "contactPhone": { "type": "string", "description": "Optional phone number explicitly shared for this listing." },
+        "imagePreset": {
+          "type": "string",
+          "enum": ["car", "apartment", "electronics", "none"],
+          "description": "Bundled visual preset matching listing category."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "sold", "archived"],
+          "description": "Lifecycle status of the listing."
+        },
+        "viewsCount": { "type": "integer", "description": "Non-negative counter initialized to 0." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Update timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "sellerName",
+        "title",
+        "description",
+        "priceDzd",
+        "negotiable",
+        "category",
+        "condition",
+        "wilayaCode",
+        "wilayaName",
+        "imagePreset",
+        "status",
+        "viewsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "Denormalized saved listing bookmark owned by a specific user.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Document ID of the favorited listing." },
+        "title": { "type": "string", "description": "Snapshot title of the listing." },
+        "priceDzd": { "type": "integer", "description": "Snapshot price in DZD." },
+        "category": { "type": "string", "description": "Listing category identifier." },
+        "wilayaCode": { "type": "integer", "description": "Wilaya number (1..58)." },
+        "wilayaName": { "type": "string", "description": "Wilaya Arabic name." },
+        "imagePreset": { "type": "string", "description": "Visual preset identifier." },
+        "sellerName": { "type": "string", "description": "Seller display name." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Bookmark creation timestamp." }
+      },
+      "required": ["listingId", "title", "priceDzd", "category", "wilayaCode", "wilayaName", "imagePreset", "sellerName", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Offer or message sent by a buyer to a seller on a listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Target listing document ID." },
+        "listingTitle": { "type": "string", "description": "Snapshot title of the target listing." },
+        "buyerId": { "type": "string", "description": "Firebase Auth UID of the buyer." },
+        "buyerName": { "type": "string", "description": "Display name of the buyer." },
+        "sellerId": { "type": "string", "description": "Denormalized UID of the listing seller." },
+        "message": { "type": "string", "description": "Buyer message text." },
+        "offerDzd": { "type": "integer", "description": "Optional price offer in Algerian Dinars." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["listingId", "listingTitle", "buyerId", "buyerName", "sellerId", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile documents accessible only by the authenticated owner."
+    },
+    "/users/{userId}/favorites/{listingId}": {
+      "schema": { "$ref": "#/entities/FavoriteItem" },
+      "description": "User-scoped bookmarked listings subcollection."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Marketplace classified ads browsable when active and mutable only by their owner."
+    },
+    "/listings/{listingId}/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Private buyer-seller inquiries isolated to buyerId and denormalized sellerId."
+    }
+  }
+}
